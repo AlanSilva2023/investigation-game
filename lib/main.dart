@@ -1,5 +1,8 @@
-import 'package:flutter/material.dart';
 import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 
 void main() => runApp(const InvestigationApp());
 
@@ -29,11 +32,16 @@ final ThemeData _darkTheme = ThemeData(
   textTheme: const TextTheme(
     bodyLarge: TextStyle(fontSize: 18, color: Colors.white),
     bodyMedium: TextStyle(fontSize: 16, color: Colors.white70),
-    titleLarge: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: Color(0xFFBB86FC)),
+    titleLarge: TextStyle(
+      fontSize: 26,
+      fontWeight: FontWeight.bold,
+      color: Color(0xFFBB86FC),
+    ),
   ),
 );
 
 enum _Screen { menu, lobby, office, warehouse, dock, ending }
+
 enum _OfficeStep { entry, password, decrypted }
 
 class _LobbyPoint {
@@ -43,7 +51,7 @@ class _LobbyPoint {
   final Color color;
   final IconData icon;
   final String hint;
-  _LobbyPoint({
+  const _LobbyPoint({
     required this.id,
     required this.label,
     required this.relPos,
@@ -60,7 +68,8 @@ class InvestigationGame extends StatefulWidget {
   State<InvestigationGame> createState() => _InvestigationGameState();
 }
 
-class _InvestigationGameState extends State<InvestigationGame> with SingleTickerProviderStateMixin {
+class _InvestigationGameState extends State<InvestigationGame>
+    with SingleTickerProviderStateMixin {
   _Screen _screen = _Screen.menu;
   _OfficeStep _officeStep = _OfficeStep.entry;
   final Set<String> _inventory = {};
@@ -76,6 +85,7 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
   // --- Saguão interativo ---
   late AnimationController _moveController;
   Offset _arthurPos = Offset.zero;
+  Offset _moveStart = Offset.zero;
   Offset _arthurTarget = Offset.zero;
   bool _moving = false;
   Size? _lobbySize;
@@ -84,33 +94,56 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
   static const double _pointRadius = 24.0;
   static const double _arthurRadius = 18.0;
 
-  final List<_LobbyPoint> _lobbyPoints = [
+  final List<_LobbyPoint> _lobbyPoints = const [
     _LobbyPoint(
-      id: 'balcao', label: 'Balcão', relPos: const Offset(0.78, 0.30),
-      color: Colors.orange, icon: Icons.local_convenience_store,
+      id: 'balcao',
+      label: 'Balcão',
+      relPos: Offset(0.78, 0.30),
+      color: Colors.orange,
+      icon: Icons.local_convenience_store,
       hint: 'Crachá do funcionário do andar 4',
     ),
     _LobbyPoint(
-      id: 'lista', label: 'Lista de moradores', relPos: const Offset(0.78, 0.52),
-      color: Colors.blue, icon: Icons.list,
+      id: 'lista',
+      label: 'Lista de moradores',
+      relPos: Offset(0.78, 0.52),
+      color: Colors.blue,
+      icon: Icons.list,
       hint: 'Quem mora em cada sala do prédio',
     ),
     _LobbyPoint(
-      id: 'seguranca', label: 'Segurança', relPos: const Offset(0.22, 0.58),
-      color: Colors.red, icon: Icons.security,
+      id: 'seguranca',
+      label: 'Segurança',
+      relPos: Offset(0.22, 0.58),
+      color: Colors.red,
+      icon: Icons.security,
       hint: 'Vigia o acesso ao elevador',
     ),
     _LobbyPoint(
-      id: 'elevador', label: 'Elevador', relPos: const Offset(0.22, 0.32),
-      color: Colors.green, icon: Icons.elevator,
+      id: 'elevador',
+      label: 'Elevador',
+      relPos: Offset(0.22, 0.32),
+      color: Colors.green,
+      icon: Icons.elevator,
       hint: 'Sobe para a Sala 402',
     ),
   ];
 
   final List<String> _lobbyOrder = ['balcao', 'lista', 'seguranca', 'elevador'];
 
+  /// Mostra o retorno na tela e anuncia para o leitor de tela (TalkBack).
   void _setFeedback(String m) {
     setState(() => _feedback = m);
+    SemanticsService.announce(m, TextDirection.ltr);
+  }
+
+  /// Troca de tela anunciando o título da nova fase para o TalkBack.
+  void _goToScreen(_Screen screen, String announcement) {
+    setState(() {
+      _screen = screen;
+      _feedback = '';
+    });
+    SemanticsService.announce(announcement, TextDirection.ltr);
   }
 
   @override
@@ -120,10 +153,19 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
       vsync: this,
       duration: const Duration(milliseconds: 700),
     )
-      ..addListener(() => setState(() {}))
+      ..addListener(() {
+        setState(() {
+          _arthurPos =
+              Offset.lerp(_moveStart, _arthurTarget, _moveController.value) ??
+                  _arthurTarget;
+        });
+      })
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed) {
-          setState(() => _moving = false);
+          setState(() {
+            _arthurPos = _arthurTarget;
+            _moving = false;
+          });
           _checkProximity();
         }
       });
@@ -151,14 +193,14 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
 
   String _directionName(double degrees) {
     final d = (degrees + 360) % 360;
-    if (d > 337.5 || d <= 22.5) return 'à sua frente';
-    if (d <= 67.5) return 'à sua direita, na frente';
-    if (d <= 112.5) return 'à sua direita';
-    if (d <= 157.5) return 'à sua direita, atrás';
-    if (d <= 202.5) return 'atrás de você';
-    if (d <= 247.5) return 'à sua esquerda, atrás';
-    if (d <= 292.5) return 'à sua esquerda';
-    return 'à sua esquerda, na frente';
+    if (d > 337.5 || d <= 22.5) return 'à sua direita';
+    if (d <= 67.5) return 'à sua direita, para baixo';
+    if (d <= 112.5) return 'para baixo';
+    if (d <= 157.5) return 'à sua esquerda, para baixo';
+    if (d <= 202.5) return 'à sua esquerda';
+    if (d <= 247.5) return 'à sua esquerda, para cima';
+    if (d <= 292.5) return 'para cima';
+    return 'à sua direita, para cima';
   }
 
   String? _nextUnvisited() {
@@ -168,19 +210,28 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
     return null;
   }
 
-  void _initArthur(Size size) {
-    if (_lobbySize == null || _lobbySize != size) {
-      setState(() {
-        _lobbySize = size;
-        _arthurPos = Offset(size.width * 0.10, size.height * 0.50);
-        _arthurTarget = _arthurPos;
-      });
+  /// Garante o tamanho do saguão sem chamar setState durante o build.
+  void _ensureLobbySize(Size size) {
+    if (_lobbySize == null) {
+      _lobbySize = size;
+      _arthurPos = Offset(size.width * 0.10, size.height * 0.50);
+      _moveStart = _arthurPos;
+      _arthurTarget = _arthurPos;
+    } else if (_lobbySize != size) {
+      final old = _lobbySize!;
+      Offset scale(Offset p) =>
+          Offset(p.dx * size.width / old.width, p.dy * size.height / old.height);
+      _arthurPos = scale(_arthurPos);
+      _moveStart = scale(_moveStart);
+      _arthurTarget = scale(_arthurTarget);
+      _lobbySize = size;
     }
   }
 
   void _moveTo(Offset target, Size size) {
-    _initArthur(size);
+    _ensureLobbySize(size);
     setState(() {
+      _moveStart = _arthurPos;
       _arthurTarget = target;
       _moving = true;
     });
@@ -191,75 +242,137 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
     if (_lobbySize == null) return;
     for (final p in _lobbyPoints) {
       final abs = _abs(p.relPos);
-      if (_dist(_arthurPos, abs) < 70 && !_lobbyVisited.contains(p.id)) {
+      if (_dist(_arthurPos, abs) < 70) {
         _interactWith(p.id);
         break;
       }
     }
   }
 
+  void _addClue(String clue) {
+    if (!_clues.contains(clue)) _clues.add(clue);
+  }
+
   void _interactWith(String id) {
     switch (id) {
       case 'balcao':
+        if (_lobbyVisited.contains('balcao')) {
+          _setFeedback('Você já pegou o crachá do andar 4 no balcão.');
+          return;
+        }
         setState(() {
           _lobbyVisited.add('balcao');
           _hasKeycard = true;
           _inventory.add('Crachá');
-          _clues.add('Crachá do andar 4');
+          _addClue('Crachá do andar 4');
         });
+        HapticFeedback.mediumImpact();
         _setFeedback('Você chegou ao balcão e pegou o crachá do andar 4.');
         break;
       case 'lista':
+        if (_lobbyVisited.contains('lista')) {
+          _setFeedback(
+            'Você já leu a lista de moradores. A Sala 402 é da empresa Vantage Logistics.',
+          );
+          return;
+        }
         setState(() {
           _lobbyVisited.add('lista');
           _hasList = true;
-          _clues.add('Sala 402 — Vantage Logistics');
+          _addClue('Sala 402 — Vantage Logistics');
         });
-        _setFeedback('Você chegou à lista de moradores. A Sala 402 é da empresa Vantage Logistics.');
+        HapticFeedback.mediumImpact();
+        _setFeedback(
+          'Você chegou à lista de moradores. A Sala 402 é da empresa Vantage Logistics.',
+        );
         break;
       case 'seguranca':
         if (!_hasKeycard || !_hasList) {
-          _setFeedback('Reúna as pistas do saguão antes de avançar.');
+          HapticFeedback.heavyImpact();
+          _setFeedback(
+            'O segurança barra sua passagem. Reúna as pistas do saguão antes de avançar: pegue o crachá no balcão e leia a lista de moradores.',
+          );
         } else {
+          setState(() => _lobbyVisited.add('seguranca'));
           _setFeedback('O segurança reconhece o crachá e deixa passar.');
         }
         break;
       case 'elevador':
         if (!_hasKeycard || !_hasList) {
-          _setFeedback('Reúna as pistas do saguão antes de chamar o elevador.');
+          HapticFeedback.heavyImpact();
+          _setFeedback(
+            'Reúna as pistas do saguão antes de chamar o elevador: pegue o crachá no balcão e leia a lista de moradores.',
+          );
         } else {
-          setState(() => _screen = _Screen.office);
+          setState(() => _lobbyVisited.add('elevador'));
+          _goToScreen(
+            _Screen.office,
+            'Sala 402 — Escritório. Há arquivos confidenciais no computador e um pendrive sobre a mesa.',
+          );
         }
         break;
     }
   }
 
   void _onLobbyTap(TapDownDetails details, Size size) {
-    _initArthur(size);
     _moveTo(details.localPosition, size);
   }
 
   void _goToPoint(String id) {
     if (_lobbySize == null) return;
+    HapticFeedback.selectionClick();
     final point = _lobbyPoints.firstWhere((p) => p.id == id);
     _moveTo(_abs(point.relPos), _lobbySize!);
-    Future.delayed(const Duration(milliseconds: 800), () {
-      if (mounted) _interactWith(id);
-    });
+    // A interação acontece ao chegar, em _checkProximity.
   }
 
   void _orientar() {
     final next = _nextUnvisited();
     if (next == null) {
-      _setFeedback('Você já visitou todos os pontos do saguão. Dirija-se ao elevador.');
+      _setFeedback(
+        'Você já visitou todos os pontos do saguão. Dirija-se ao elevador.',
+      );
       return;
     }
     final point = _lobbyPoints.firstWhere((p) => p.id == next);
     final target = _abs(point.relPos);
     final angle = _angleTo(_arthurPos, target);
     final dist = _dist(_arthurPos, target);
+    final steps = max(1, (dist / 28).round());
+    final proximity = dist < 90
+        ? 'bem perto'
+        : dist < 220
+            ? 'a uma distância média'
+            : 'longe';
     _setFeedback(
-      '${point.label} está ${_directionName(angle)}, cerca de ${dist.toInt()} passos de distância. Toque no botão "${point.label}" para ir até lá.',
+      '${point.label} está ${_directionName(angle)}, $proximity, cerca de $steps ${steps == 1 ? 'passo' : 'passos'} de distância. Toque no botão "Ir até ${point.label}" para ir até lá.',
+    );
+  }
+
+  void _showClues() {
+    final inventoryText = _inventory.isEmpty
+        ? 'Inventário vazio.'
+        : 'Inventário: ${_inventory.join(', ')}.';
+    final cluesText = _clues.isEmpty
+        ? 'Você ainda não coletou pistas.'
+        : 'Pistas coletadas:\n${_clues.map((c) => '• $c').join('\n')}';
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Pistas e inventário'),
+        content: SingleChildScrollView(
+          child: Text(
+            '$inventoryText\n\n$cluesText',
+            style: const TextStyle(fontSize: 18),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -267,65 +380,62 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
     required String title,
     required String body,
     required List<Widget> actions,
+    bool showCluesButton = true,
   }) {
-    return Semantics(
-      label: title,
-      child: Scaffold(
-        body: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(20),
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Semantics(
+                header: true,
                 child: Text(
                   title,
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Semantics(
-                        label: body,
-                        child: Text(
-                          body,
-                          style: Theme.of(context).textTheme.bodyLarge,
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      body,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                    const SizedBox(height: 24),
+                    if (_feedback.isNotEmpty)
+                      Text(
+                        _feedback,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.primary,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 18,
                         ),
                       ),
-                      const SizedBox(height: 24),
-                      if (_feedback.isNotEmpty)
-                        Semantics(
-                          label: 'Feedback: $_feedback',
-                          liveRegion: true,
-                          child: Text(
-                            _feedback,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.primary,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 18,
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 12),
-                      ...actions,
-                      const SizedBox(height: 20),
-                      if (_inventory.isNotEmpty)
-                        Semantics(
-                          label: 'Inventário: ${_inventory.join(', ')}',
-                          child: Text(
-                            'Inventário: ${_inventory.join(', ')}',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                        ),
-                    ],
-                  ),
+                    const SizedBox(height: 12),
+                    ...actions,
+                    if (showCluesButton)
+                      _actionButton(
+                        'Pistas e inventário',
+                        'Revisa as pistas coletadas e os itens que você carrega.',
+                        _showClues,
+                      ),
+                    const SizedBox(height: 20),
+                    if (_inventory.isNotEmpty)
+                      Text(
+                        'Inventário: ${_inventory.join(', ')}',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -335,12 +445,12 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Semantics(
-        label: label,
         hint: hint,
-        button: true,
         child: ElevatedButton.icon(
           onPressed: onPressed,
-          icon: const Icon(Icons.arrow_right_alt),
+          icon: const ExcludeSemantics(
+            child: Icon(Icons.arrow_right_alt),
+          ),
           label: Text(label),
           style: ElevatedButton.styleFrom(
             padding: const EdgeInsets.symmetric(vertical: 18),
@@ -356,167 +466,294 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
       title: 'Arthur Vance — Caso do Desfalque',
       body:
           'Bem-vindo, detetive Arthur Vance. Um esquema de desvio de verbas foi descoberto em um edifício da cidade. Sua missão: encontrar provas, infiltrar-se, resgatar o refém e encerrar o caso.',
+      showCluesButton: false,
       actions: [
         _actionButton(
           'Iniciar investigação',
           'Começa pela Fase 1 no saguão do prédio.',
-          () => setState(() => _screen = _Screen.lobby),
+          () => _goToScreen(
+            _Screen.lobby,
+            'Fase 1 — Saguão do prédio. Use os botões de navegação para andar pelo saguão, ou o botão Orientar-me para saber onde fica o próximo ponto.',
+          ),
         ),
         _actionButton(
           'Sair',
           'Fecha o jogo.',
-          () => _setFeedback('Jogo encerrado.'),
+          () => SystemNavigator.pop(),
         ),
       ],
     );
   }
 
   Widget _lobbyMap() {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (_lobbySize == null || _lobbySize != constraints.biggest) {
-          _initArthur(constraints.biggest);
-        }
+    return Scaffold(
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            _ensureLobbySize(constraints.biggest);
 
-        final animated = _moving
-            ? Offset.lerp(_arthurPos, _arthurTarget, _moveController.value) ?? _arthurPos
-            : _arthurPos;
-
-        return GestureDetector(
-          onTapDown: (details) => _onLobbyTap(details, constraints.biggest),
-          child: Stack(
-            children: [
-              Container(
-                color: const Color(0xFF1E1E1E),
-                child: CustomPaint(
-                  size: constraints.biggest,
-                  painter: _LobbyPainter(points: _lobbyPoints, size: constraints.biggest),
-                ),
-              ),
-              ..._lobbyPoints.map((p) {
-                final abs = _abs(p.relPos);
-                final visited = _lobbyVisited.contains(p.id);
-                return Positioned(
-                  left: abs.dx - _pointRadius,
-                  top: abs.dy - _pointRadius,
+            return Stack(
+              children: [
+                // Mapa visual: fora da navegação do leitor de tela, que usa
+                // os botões de navegação abaixo.
+                ExcludeSemantics(
                   child: GestureDetector(
-                    onTap: () {
-                      _moveTo(abs, constraints.biggest);
-                      _interactWith(p.id);
-                    },
-                    child: Semantics(
-                      label: p.label,
-                      hint: p.hint,
-                      button: true,
-                      child: Container(
-                        width: _pointRadius * 2,
-                        height: _pointRadius * 2,
-                        decoration: BoxDecoration(
-                          color: p.color.withOpacity(visited ? 0.35 : 1.0),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
-                          boxShadow: visited
-                              ? null
-                              : [BoxShadow(color: p.color, blurRadius: 10, spreadRadius: 2)],
+                    onTapDown: (details) =>
+                        _onLobbyTap(details, constraints.biggest),
+                    child: Stack(
+                      children: [
+                        Container(
+                          color: const Color(0xFF1E1E1E),
+                          child: CustomPaint(
+                            size: constraints.biggest,
+                            painter: _LobbyPainter(
+                              points: _lobbyPoints,
+                              size: constraints.biggest,
+                            ),
+                          ),
                         ),
-                        child: Icon(p.icon, color: Colors.white, size: _pointRadius * 0.9),
-                      ),
+                        ..._lobbyPoints.map((p) {
+                          final abs = _abs(p.relPos);
+                          final visited = _lobbyVisited.contains(p.id);
+                          return Positioned(
+                            left: abs.dx - _pointRadius,
+                            top: abs.dy - _pointRadius,
+                            child: GestureDetector(
+                              onTap: () {
+                                _moveTo(abs, constraints.biggest);
+                              },
+                              child: Container(
+                                width: _pointRadius * 2,
+                                height: _pointRadius * 2,
+                                decoration: BoxDecoration(
+                                  color:
+                                      p.color.withOpacity(visited ? 0.35 : 1.0),
+                                  shape: BoxShape.circle,
+                                  border:
+                                      Border.all(color: Colors.white, width: 2),
+                                  boxShadow: visited
+                                      ? null
+                                      : [
+                                          BoxShadow(
+                                            color: p.color,
+                                            blurRadius: 10,
+                                            spreadRadius: 2,
+                                          ),
+                                        ],
+                                ),
+                                child: Icon(
+                                  p.icon,
+                                  color: Colors.white,
+                                  size: _pointRadius * 0.9,
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                        Positioned(
+                          left: _arthurPos.dx - _arthurRadius,
+                          top: _arthurPos.dy - _arthurRadius,
+                          child: Container(
+                            width: _arthurRadius * 2,
+                            height: _arthurRadius * 2,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFBB86FC),
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Color(0xFFBB86FC),
+                                  blurRadius: 14,
+                                  spreadRadius: 1,
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.person,
+                              color: Colors.black,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                );
-              }),
-              Positioned(
-                left: animated.dx - _arthurRadius,
-                top: animated.dy - _arthurRadius,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 100),
-                  width: _arthurRadius * 2,
-                  height: _arthurRadius * 2,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFBB86FC),
-                    shape: BoxShape.circle,
-                    boxShadow: [BoxShadow(color: Color(0xFFBB86FC), blurRadius: 14, spreadRadius: 1)],
-                  ),
-                  child: const Icon(Icons.person, color: Colors.black, size: 22),
                 ),
-              ),
-              Positioned(
-                top: 10,
-                left: 10,
-                right: 10,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Saguão — toque na tela para andar com Arthur',
-                      style: TextStyle(fontSize: 15, color: Colors.white70),
-                    ),
-                    const SizedBox(height: 6),
-                    if (_feedback.isNotEmpty)
-                      Text(
-                        _feedback,
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: Theme.of(context).colorScheme.primary,
-                          fontWeight: FontWeight.bold,
+                Positioned(
+                  top: 10,
+                  left: 10,
+                  right: 10,
+                  child: Semantics(
+                    sortKey: const OrdinalSortKey(0),
+                    explicitChildNodes: true,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Semantics(
+                          header: true,
+                          child: Text(
+                            'Saguão do prédio',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFFBB86FC),
+                            ),
+                          ),
                         ),
-                      ),
-                    if (_inventory.isNotEmpty)
-                      Text(
-                        'Inventário: ${_inventory.join(', ')}',
-                        style: const TextStyle(fontSize: 14, color: Colors.white70),
-                      ),
-                  ],
-                ),
-              ),
-              Positioned(
-                bottom: 90,
-                right: 14,
-                child: FloatingActionButton.extended(
-                  onPressed: _orientar,
-                  icon: const Icon(Icons.location_on),
-                  label: const Text('Orientar-me'),
-                  backgroundColor: const Color(0xFFBB86FC),
-                ),
-              ),
-              Positioned(
-                bottom: 16,
-                left: 14,
-                child: ElevatedButton.icon(
-                  onPressed: () => setState(() => _screen = _Screen.menu),
-                  icon: const Icon(Icons.arrow_back),
-                  label: const Text('Menu'),
-                ),
-              ),
-              Positioned(
-                bottom: 160,
-                left: 10,
-                right: 10,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Navegação do saguão (leitor de tela):',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFFBB86FC)),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Toque na tela para andar com Arthur, ou use os botões de navegação.',
+                          style: TextStyle(fontSize: 15, color: Colors.white70),
+                        ),
+                        const SizedBox(height: 6),
+                        if (_feedback.isNotEmpty)
+                          Text(
+                            _feedback,
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: Theme.of(context).colorScheme.primary,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        if (_inventory.isNotEmpty)
+                          Text(
+                            'Inventário: ${_inventory.join(', ')}',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Colors.white70,
+                            ),
+                          ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    ..._lobbyOrder.map((id) {
-                      final p = _lobbyPoints.firstWhere((pt) => pt.id == id);
-                      final visited = _lobbyVisited.contains(id);
-                      return _actionButton(
-                        visited ? 'Já visitou: ${p.label}' : 'Ir até ${p.label}',
-                        p.hint,
-                        () => _goToPoint(id),
-                      );
-                    }),
-                  ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-        );
-      },
+                Positioned(
+                  bottom: 16,
+                  left: 10,
+                  right: 10,
+                  child: Semantics(
+                    sortKey: const OrdinalSortKey(1),
+                    explicitChildNodes: true,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Navegação do saguão:',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFFBB86FC),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        ..._lobbyOrder.map((id) {
+                          final p =
+                              _lobbyPoints.firstWhere((pt) => pt.id == id);
+                          final visited = _lobbyVisited.contains(id);
+                          return _actionButton(
+                            visited
+                                ? 'Já visitou: ${p.label}'
+                                : 'Ir até ${p.label}',
+                            visited ? 'Você já passou por aqui.' : p.hint,
+                            () => _goToPoint(id),
+                          );
+                        }),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Semantics(
+                                sortKey: const OrdinalSortKey(2),
+                                hint:
+                                    'Fala onde fica o próximo ponto do saguão.',
+                                child: ElevatedButton.icon(
+                                  onPressed: _orientar,
+                                  icon: const ExcludeSemantics(
+                                    child: Icon(Icons.location_on),
+                                  ),
+                                  label: const Text('Orientar-me'),
+                                  style: ElevatedButton.styleFrom(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 14),
+                                    textStyle: const TextStyle(fontSize: 17),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Semantics(
+                                sortKey: const OrdinalSortKey(3),
+                                hint: 'Revisa pistas e itens coletados.',
+                                child: ElevatedButton.icon(
+                                  onPressed: _showClues,
+                                  icon: const ExcludeSemantics(
+                                    child: Icon(Icons.search),
+                                  ),
+                                  label: const Text('Pistas'),
+                                  style: ElevatedButton.styleFrom(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 14),
+                                    textStyle: const TextStyle(fontSize: 17),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Semantics(
+                                sortKey: const OrdinalSortKey(4),
+                                hint: 'Volta para a tela inicial do jogo.',
+                                child: ElevatedButton.icon(
+                                  onPressed: () => _goToScreen(
+                                    _Screen.menu,
+                                    'Arthur Vance — Caso do Desfalque. Menu principal.',
+                                  ),
+                                  icon: const ExcludeSemantics(
+                                    child: Icon(Icons.arrow_back),
+                                  ),
+                                  label: const Text('Menu'),
+                                  style: ElevatedButton.styleFrom(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 14),
+                                    textStyle: const TextStyle(fontSize: 17),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
     );
+  }
+
+  void _confirmPassword() {
+    // Senha: número da sala (402) seguido do andar do crachá (4).
+    if (_passwordInput == '4024') {
+      setState(() {
+        _officeStep = _OfficeStep.decrypted;
+        _inventory.add('Pendrive');
+        _addClue('Arquivos do desvio de verbas');
+        _feedback = '';
+      });
+      HapticFeedback.mediumImpact();
+      SemanticsService.announce(
+        'Senha correta. Sala 402, arquivos descriptografados. Os arquivos revelam o desvio de verbas e o endereço de um galpão abandonado.',
+        TextDirection.ltr,
+      );
+    } else {
+      HapticFeedback.heavyImpact();
+      _setFeedback(
+        'Senha incorreta. Lembre do bilhete sobre a mesa: número da sala, seguido do andar do crachá.',
+      );
+    }
   }
 
   Widget _office() {
@@ -530,10 +767,11 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
             'Sair do prédio pelo elevador',
             'Retorna ao saguão e segue de carro ao galpão.',
             () {
-              setState(() {
-                _screen = _Screen.warehouse;
-                _officeStep = _OfficeStep.entry;
-              });
+              setState(() => _officeStep = _OfficeStep.entry);
+              _goToScreen(
+                _Screen.warehouse,
+                'Fase 2 — Galpão abandonado. Van suspeita na entrada principal. Você entrou silenciosamente pelos fundos, forçando uma janela enferrujada.',
+              );
             },
           ),
         ],
@@ -547,8 +785,8 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
             'Insira a senha de 4 dígitos do pendrive para descriptografar os arquivos confidenciais.',
         actions: [
           Semantics(
-            label: 'Campo de senha do pendrive',
-            hint: 'Digite 4 dígitos numéricos',
+            hint:
+                'Digite os 4 dígitos da senha. A pista está no bilhete sobre a mesa.',
             child: TextField(
               decoration: const InputDecoration(
                 labelText: 'Senha de 4 dígitos',
@@ -556,29 +794,30 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
               ),
               maxLength: 4,
               keyboardType: TextInputType.number,
-              onChanged: (v) => setState(() => _passwordInput = v),
+              textInputAction: TextInputAction.done,
+              onChanged: (v) => _passwordInput = v,
+              onSubmitted: (_) => _confirmPassword(),
             ),
           ),
           const SizedBox(height: 12),
           _actionButton(
             'Confirmar senha',
             'Tenta descriptografar os arquivos.',
-            () {
-              if (_passwordInput == '4021') {
-                setState(() {
-                  _officeStep = _OfficeStep.decrypted;
-                  _inventory.add('Pendrive');
-                });
-                _setFeedback('Arquivos descriptografados. Desvio de verbas confirmado.');
-              } else {
-                _setFeedback('Senha incorreta. Tente novamente.');
-              }
-            },
+            _confirmPassword,
           ),
           _actionButton(
             'Voltar',
             'Retorna ao escritório sem descriptografar.',
-            () => setState(() => _officeStep = _OfficeStep.entry),
+            () {
+              setState(() {
+                _officeStep = _OfficeStep.entry;
+                _feedback = '';
+              });
+              SemanticsService.announce(
+                'Sala 402 — Escritório.',
+                TextDirection.ltr,
+              );
+            },
           ),
         ],
       );
@@ -593,8 +832,23 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
           'Pegar o pendrive',
           'Adiciona o pendrive ao inventário.',
           () {
+            if (_inventory.contains('Pendrive')) {
+              _setFeedback('Você já pegou o pendrive.');
+              return;
+            }
             setState(() => _inventory.add('Pendrive'));
+            HapticFeedback.mediumImpact();
             _setFeedback('Pendrive adicionado ao inventário.');
+          },
+        ),
+        _actionButton(
+          'Ler o bilhete sobre a mesa',
+          'Um bilhete ao lado do computador pode ter uma pista.',
+          () {
+            _addClue('Bilhete: senha do pendrive é o número da sala, seguido do andar do crachá');
+            _setFeedback(
+              'Bilhete sobre a mesa: "Senha do pendrive: número da sala, seguido do andar do crachá."',
+            );
           },
         ),
         _actionButton(
@@ -602,10 +856,18 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
           'Inicia o minigame de descriptografia.',
           () {
             if (!_inventory.contains('Pendrive')) {
+              HapticFeedback.heavyImpact();
               _setFeedback('Você precisa pegar o pendrive primeiro.');
               return;
             }
-            setState(() => _officeStep = _OfficeStep.password);
+            setState(() {
+              _officeStep = _OfficeStep.password;
+              _feedback = '';
+            });
+            SemanticsService.announce(
+              'Sala 402 — Descriptografia. Insira a senha de 4 dígitos do pendrive.',
+              TextDirection.ltr,
+            );
           },
         ),
       ],
@@ -633,10 +895,16 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
           'Inspecionar o relógio de pulso sobre a mesa',
           'O relógio do refém foi deixado para trás.',
           () {
+            if (_hasWatch) {
+              _setFeedback('Você já pegou o relógio do refém.');
+              return;
+            }
             setState(() {
               _inventory.add('Relógio');
               _hasWatch = true;
+              _addClue('Relógio do refém com gravação');
             });
+            HapticFeedback.mediumImpact();
             _setFeedback('Relógio do refém adicionado ao inventário.');
           },
         ),
@@ -653,7 +921,10 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
           _actionButton(
             'Seguir para o porto da cidade',
             'Inicia a Fase 3.',
-            () => setState(() => _screen = _Screen.dock),
+            () => _goToScreen(
+              _Screen.dock,
+              'Fase 3 — Porto da cidade. Noite no porto. Entre os contêineres, você avista capangas transferindo o refém para um barco. Escolha sua abordagem.',
+            ),
           ),
       ],
     );
@@ -672,6 +943,9 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
           () {
             setState(() => _selectedApproach =
                 'Dissimulação — aproximação disfarçada de trabalhador do porto.');
+            _setFeedback(
+              'Abordagem escolhida: dissimulação. Agora toque em "Desfecho: render os capangas" para concluir.',
+            );
           },
         ),
         _actionButton(
@@ -680,6 +954,9 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
           () {
             setState(() => _selectedApproach =
                 'Confronto direto — revelação e ordem para parar.');
+            _setFeedback(
+              'Abordagem escolhida: confronto direto. Agora toque em "Desfecho: render os capangas" para concluir.',
+            );
           },
         ),
         _actionButton(
@@ -688,14 +965,20 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
           () {
             setState(() => _selectedApproach =
                 'Distração — objeto jogado para desviar a atenção dos criminosos.');
+            _setFeedback(
+              'Abordagem escolhida: distração. Agora toque em "Desfecho: render os capangas" para concluir.',
+            );
           },
         ),
         if (_selectedApproach.isNotEmpty) ...[
           const SizedBox(height: 16),
           _actionButton(
-            'Desfecho: Render os capangas',
+            'Desfecho: render os capangas',
             'Desarma o líder e rende os capangas, resgatando o refém.',
-            () => setState(() => _screen = _Screen.ending),
+            () => _goToScreen(
+              _Screen.ending,
+              'Caso encerrado. Com um movimento preciso, Arthur desarma o líder, rende os capangas e resgata o refém com sucesso.',
+            ),
           ),
         ],
       ],
@@ -713,10 +996,8 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
           'Reinicia a investigação do início.',
           () {
             setState(() {
-              _screen = _Screen.menu;
               _inventory.clear();
               _clues.clear();
-              _feedback = '';
               _officeStep = _OfficeStep.entry;
               _hasWatch = false;
               _listened = false;
@@ -726,6 +1007,10 @@ class _InvestigationGameState extends State<InvestigationGame> with SingleTicker
               _hasKeycard = false;
               _hasList = false;
             });
+            _goToScreen(
+              _Screen.menu,
+              'Arthur Vance — Caso do Desfalque. Menu principal.',
+            );
           },
         ),
       ],
@@ -780,7 +1065,7 @@ class _LobbyPainter extends CustomPainter {
         text: p.label,
         style: const TextStyle(
           color: Colors.white,
-          fontSize: 12,
+          fontSize: 14,
           fontWeight: FontWeight.bold,
           shadows: [Shadow(blurRadius: 4, color: Colors.black)],
         ),
@@ -788,7 +1073,7 @@ class _LobbyPainter extends CustomPainter {
       textPainter.layout();
       textPainter.paint(
         canvas,
-        Offset(abs.dx - textPainter.width / 2, abs.dy - _pointRadius - 22),
+        Offset(abs.dx - textPainter.width / 2, abs.dy - 24 - 22),
       );
     }
   }
@@ -796,5 +1081,3 @@ class _LobbyPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _LobbyPainter old) => true;
 }
-
-const double _pointRadius = 24.0;
